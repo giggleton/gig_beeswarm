@@ -1,7 +1,7 @@
 defmodule GigBeeswarm.QuasirandomTest do
   use ExUnit.Case, async: true
 
-  alias GigBeeswarm.{Density, Quasirandom}
+  alias GigBeeswarm.{Density, Quasirandom, Texture}
   alias Giggly.{DataFrame, Plot}
 
   # Golden: every place labelled so is ggbeeswarm 0.7.3's own on ggplot2 4.0.3, printed by
@@ -399,6 +399,255 @@ defmodule GigBeeswarm.QuasirandomTest do
     assert error.message =~ ":y"
   end
 
+  describe "the methods that set points in bands" do
+    @banded_groups List.duplicate("a", 9) ++ List.duplicate("b", 5)
+    @banded [4.41, 5.03, 3.48, 3.64, 6.18, 4.07, 6.32, 5.62, 4.95, 4, 4.17, 4.65, 5, 3]
+
+    defp banded(options), do: across(@banded_groups, @banded, options)
+
+    # Golden: `geom_quasirandom(method = "smiley")` and `"frowney"`.
+    @smiley [
+      1.19550359143,
+      1.29473950776,
+      1,
+      1.0971374017,
+      1.39665641614,
+      0.902519495147,
+      0.602896751846,
+      0.703848183924,
+      0.803634661118,
+      2.19998853554,
+      1.80001014279,
+      2.39998717794,
+      1.60000737991,
+      2
+    ]
+    @frowney [
+      1.29325538715,
+      1.19649300517,
+      0.611961058347,
+      1.38854960681,
+      1.09916410404,
+      0.707558485441,
+      1,
+      0.901282727975,
+      0.803634661118,
+      2.39997707109,
+      1.80001014279,
+      2.19999358897,
+      2,
+      1.60003847792
+    ]
+
+    test "place the highest values of each outermost, or the lowest, as ggbeeswarm does" do
+      assert_places(banded(method: :smiley), @smiley, 1.0e-10)
+      assert_places(banded(method: :frowney), @frowney, 1.0e-10)
+    end
+
+    test "are each known by a second name, for the values that go outside" do
+      assert banded(method: :maxout) == banded(method: :smiley)
+      assert banded(method: :minout) == banded(method: :frowney)
+    end
+
+    test "cut the values at as many places as asked, one on a place with those below it" do
+      # Golden: vipor 0.4.7's `offsetSingleGroup(method = "smiley", nbins = 3)` and `nbins = 5`,
+      # whose middle place is 0.
+      middle = fn bins ->
+        across(List.duplicate("a", 5), [-1, -0.01, 0, 0.01, 1],
+          method: :smiley,
+          bandwidth: 1,
+          width: 1,
+          bins: bins
+        )
+      end
+
+      assert_places(middle.(3), [1, 1.990351093393, 0, 0.009648906607, 1.0351093393354], 1.0e-10)
+      assert_places(middle.(5), [1, 0.019432426647, 2, 1, 1], 1.0e-10)
+    end
+
+    test "cut a group's values at a fifth as many places as it has points, and no fewer than 2" do
+      # Golden: which `nbins` gives what none given does, for so many values.
+      for {count, bins} <- [{3, 2}, {10, 2}, {11, 3}, {15, 3}, {16, 4}, {100, 20}] do
+        values =
+          Enum.map(1..count, fn index -> :math.sin(index * 1.7) * :math.cos(index * 0.3) end)
+
+        group = List.duplicate("a", count)
+
+        assert across(group, values, method: :smiley) ==
+                 across(group, values, method: :smiley, bins: bins)
+      end
+    end
+
+    test "set equal values from the middle outward in the table's order" do
+      # Golden: five values alike, and four.
+      for method <- [:smiley, :frowney] do
+        options = [method: method, width: 1]
+
+        assert_places(across(List.duplicate("a", 5), [5, 5, 5, 5, 5], options), [
+          1,
+          1.5,
+          0.5,
+          2,
+          0
+        ])
+
+        assert_places(
+          across(List.duplicate("a", 4), [5, 5, 5, 5], options),
+          [2 / 3, 4 / 3, 0, 2]
+        )
+      end
+    end
+
+    test "cut each group's values apart where dodged" do
+      # Golden: the smiley, u and v in turn down the table, dodge.width = .8.
+      places =
+        %{
+          "group" => @banded_groups,
+          "value" => @banded,
+          "side" => Enum.take(Stream.cycle(["u", "v"]), 14)
+        }
+        |> layer(%{x: :group, y: :value, color: :side}, method: :smiley, dodge_width: 0.8)
+        |> DataFrame.pull(:x)
+
+      assert_places(
+        places,
+        [
+          0.868447935927,
+          1.0404908056,
+          0.8,
+          1.14673183712,
+          0.950149857293,
+          1.25323771288,
+          0.648801804875,
+          1.35938385369,
+          0.729530269684,
+          2.35999984465,
+          1.64,
+          2.04000007869,
+          1.96,
+          2.2
+        ],
+        1.0e-10
+      )
+    end
+
+    test "leave a lone point in the middle" do
+      assert across(["a", "b"], [3, 4], method: :smiley) == [1.0, 2.0]
+    end
+  end
+
+  describe "the methods that set points as a textured strip" do
+    @textured List.duplicate("a", 9) ++ List.duplicate("b", 5) ++ ["c"]
+    @scattered [4.41, 5.03, 3.48, 3.64, 6.18, 4.07, 6.32, 5.62, 4.95, 4, 4, 4.65, 4.651, 3, 3]
+
+    defp textured(options), do: across(@textured, @scattered, options)
+
+    test "leave a value with none near it in the middle by :tukey, and a lone point by either" do
+      # Golden: which of its points ggbeeswarm leaves in the middle.
+      middle = fn places ->
+        Enum.zip_with(places, @textured, fn place, group ->
+          place == %{"a" => 1, "b" => 2, "c" => 3}[group]
+        end)
+      end
+
+      assert middle.(textured(method: :tukey)) ==
+               List.duplicate(true, 9) ++ [false, false, false, false, true, true]
+
+      assert middle.(textured(method: :tukey_dense)) == List.duplicate(false, 14) ++ [true]
+    end
+
+    test "spread as wide at every value by :tukey, and within the density by :tukey_dense" do
+      # Golden: vipor's `offsetSingleGroup(method = "tukeyDense", adjust = .5)` over its texture.
+      shares = [
+        0.664528801212,
+        0.506977871375,
+        0.900855195966,
+        0.860196891492,
+        0.214746307968,
+        0.750927698219,
+        0.179170291554,
+        0.357050373627,
+        0.527307023612,
+        0.768715706426,
+        0.725516257922,
+        0.603541344501,
+        0.514601303464,
+        0.976601482779,
+        0.976601482779,
+        0.768715706426,
+        0.195277994642,
+        0.0096539198443
+      ]
+
+      values = [
+        4.41,
+        5.03,
+        3.48,
+        3.64,
+        6.18,
+        4.07,
+        6.32,
+        5.62,
+        4.95,
+        4,
+        4.17,
+        4.65,
+        5,
+        3,
+        3,
+        4,
+        0,
+        10
+      ]
+
+      {turns, _stream} = Texture.turns(values, :kept, :rand.seed_s(:exsss, 0))
+
+      assert_places(
+        across(List.duplicate("a", 18), values, method: :tukey_dense, width: 1),
+        Enum.zip_with(shares, turns, fn share, turn -> 1 + share * turn end),
+        1.0e-10
+      )
+
+      {turns, _stream} = Texture.turns(values, :centred, :rand.seed_s(:exsss, 0))
+
+      assert_places(
+        across(List.duplicate("a", 18), values, method: :tukey, width: 0.3),
+        Enum.map(turns, fn turn -> 1 + 0.3 * turn end)
+      )
+    end
+
+    test "are the same for the same seed, and each group's its own" do
+      for method <- [:tukey, :tukey_dense] do
+        groups = List.duplicate("a", 5) ++ List.duplicate("b", 5)
+        places = fn seed -> across(groups, List.duplicate(5, 10), method: method, seed: seed) end
+
+        assert places.(3) == places.(3)
+        refute places.(3) == places.(4)
+
+        {first, second} = Enum.split(places.(3), 5)
+        refute_in_delta hd(second) - hd(first), 1, 1.0e-6
+      end
+    end
+
+    test "draw each panel's points afresh, whatever other panels hold" do
+      places = fn panels ->
+        %{
+          "group" => List.duplicate("a", length(panels)),
+          "value" => List.duplicate(5, length(panels)),
+          "panel" => panels
+        }
+        |> Plot.new(%{x: :group, y: :value})
+        |> Plot.layer(position: {Quasirandom, method: :tukey})
+        |> Plot.facet_wrap(:panel)
+        |> Giggly.layer_data()
+        |> DataFrame.pull(:x)
+      end
+
+      both = places.(["p", "p", "p", "q", "q", "q"])
+      assert Enum.take(both, 3) == Enum.drop(both, 3)
+    end
+  end
+
   describe "the pseudorandom method" do
     @many Enum.map(1..200, fn index -> :math.sin(index) * index / 50 end)
 
@@ -484,7 +733,7 @@ defmodule GigBeeswarm.QuasirandomTest do
           bandwidth: :nrd0,
           bins: 1,
           bins: 2.5,
-          method: :tukey,
+          method: :hexagon,
           orientation: :z,
           seed: 1.5
         ] do

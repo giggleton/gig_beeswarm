@@ -21,8 +21,7 @@ defmodule GigBeeswarm.Density do
   @spec shares([number(), ...], number(), pos_integer()) :: [float()]
   def shares([_first, _second | _rest] = values, adjustment, count) do
     bandwidth = adjustment * bandwidth(values)
-    {least, greatest} = Enum.min_max(values)
-    ends = {least - @cut * bandwidth, greatest + @cut * bandwidth}
+    ends = ends(values, bandwidth)
 
     densities =
       values
@@ -35,6 +34,21 @@ defmodule GigBeeswarm.Density do
     |> curve(densities)
     |> read(values)
     |> Enum.map(fn density -> density / peak end)
+  end
+
+  # Which two of the `count` places each value lies between, in the values' order: how many places
+  # are below it, one on a place itself counted with those under it. The arguments are `shares/3`'s.
+  @doc false
+  @spec bands([number(), ...], number(), pos_integer()) :: [non_neg_integer()]
+  def bands([_first, _second | _rest] = values, adjustment, count) do
+    {from, _to} = ends = ends(values, adjustment * bandwidth(values))
+    step = step(ends, count)
+    Enum.map(values, fn value -> ceil((value - from) / step) end)
+  end
+
+  defp ends(values, bandwidth) do
+    {least, greatest} = Enum.min_max(values)
+    {least - @cut * bandwidth, greatest + @cut * bandwidth}
   end
 
   # Silverman's rule of thumb, R's `bw.nrd0()`: 0.9 of the lesser of the standard deviation and the
@@ -75,8 +89,11 @@ defmodule GigBeeswarm.Density do
     end
   end
 
-  # Between the quartiles, each read between its neighbours in order, R's type 7.
-  defp interquartile_range(values) do
+  # Between the quartiles, each read between its neighbours in order, R's type 7. `values` is a list
+  # of two numbers or more.
+  @doc false
+  @spec interquartile_range([number(), ...]) :: number()
+  def interquartile_range(values) do
     ordered =
       values
       |> Enum.sort()

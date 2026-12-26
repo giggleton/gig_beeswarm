@@ -17,8 +17,23 @@ defmodule GigBeeswarm.Quasirandom do
   elsewhere. With the `:quasirandom` method the points take turns in order of value, each going
   where the van der Corput sequence sends it (the middle, halfway left, halfway right, then the
   gaps between), which spreads neighbours apart and draws the same plot every time. With
-  `:pseudorandom` each goes to a random place, the same for the same `seed:`. A lone point stays in
-  the middle, and a point with no value, or an infinite one, is left where it is.
+  `:pseudorandom` each goes to a random place, the same for the same `seed:`.
+
+  Four methods cut each group's values into bands and set a band's points evenly from side to side
+  in order of value. With `:smiley` the lowest are in the middle and the highest at the ends,
+  so each band curves up like a smile; with `:frowney` the highest are in the middle and it curves
+  down. `:maxout` and `:minout`, named for the values that go outside, are the same two. `bins:` sets
+  how many bands there are.
+
+  `:tukey` sets the points as a textured strip: at random, but so that near values stand well apart
+  and the whole width is used alike, with a value that has no near neighbour in the middle. It goes
+  by no density, so its groups are as wide everywhere, a group of a few scattered values is a plain
+  line, and `bandwidth:` and `bins:` change nothing. `:tukey_dense` narrows the same strip by the
+  density, and leaves no value in the middle for want of neighbours. Both are the same for the same
+  `seed:`.
+
+  A lone point stays in the middle, and a point with no value, or an infinite one, is left where it
+  is.
 
   ## Options
 
@@ -32,7 +47,7 @@ defmodule GigBeeswarm.Quasirandom do
 
   use Giggly.Position
 
-  alias GigBeeswarm.{Axes, Density}
+  alias GigBeeswarm.{Axes, Bands, Density, Texture}
   alias GigBeeswarm.Quasirandom.Options
   alias Giggly.DataFrame
 
@@ -40,10 +55,18 @@ defmodule GigBeeswarm.Quasirandom do
   defstruct @enforce_keys
 
   @type t :: %__MODULE__{
-          method: :quasirandom | :pseudorandom,
+          method:
+            :quasirandom
+            | :pseudorandom
+            | :smiley
+            | :frowney
+            | :maxout
+            | :minout
+            | :tukey
+            | :tukey_dense,
           width: :none | number(),
           bandwidth: number(),
-          bins: pos_integer(),
+          bins: :none | pos_integer(),
           varwidth: boolean(),
           dodge_width: :none | number(),
           orientation: :none | :x | :y,
@@ -52,6 +75,18 @@ defmodule GigBeeswarm.Quasirandom do
 
   # The share of the space between two positions a group spreads over either side of its own.
   @width_share 0.4
+
+  # The methods that set a band's points in order of value, by which of them goes outermost.
+  @outermost %{smiley: :highest, maxout: :highest, frowney: :lowest, minout: :lowest}
+
+  # The methods that set points as a textured strip, by what becomes of a value with none near it.
+  @isolated %{tukey: :centred, tukey_dense: :kept}
+
+  # How many places the density is worked out at unless told: 1024 for the two methods that go
+  # anywhere within it, and for the rest a fifth as many as the group's points, and no fewer than two.
+  @places 1024
+  @band_points 5
+  @fewest_places 2
 
   # Gaps smaller than the square root of a double's precision are rounding error, as ggplot2's
   # `resolution()` takes them.
@@ -62,7 +97,7 @@ defmodule GigBeeswarm.Quasirandom do
 
   @impl Giggly.Position
   def new(options) do
-    absent = [width: :none, dodge_width: :none, orientation: :none]
+    absent = [width: :none, bins: :none, dodge_width: :none, orientation: :none]
     struct!(__MODULE__, Keyword.merge(absent, Keyword.take(options, @enforce_keys)))
   end
 
@@ -211,6 +246,59 @@ defmodule GigBeeswarm.Quasirandom do
     end)
   end
 
+  # Each point with its `turn` in its group's strip, the groups' strips drawn one after another from
+  # their panel's own stream.
+  defp turned(points, %{method: method, seed: seed}) when is_map_key(@isolated, method) do
+    {turned, _streams} =
+      points
+      |> Enum.group_by(fn point -> {point.panel, point.place, point.group} end)
+      |> Enum.sort()
+      |> Enum.flat_map_reduce(%{}, fn {{panel, _place, _group}, sharing}, streams ->
+        stream = Map.get_lazy(streams, panel, fn -> :rand.seed_s(:exsss, seed) end)
+        {turns, stream} = strip(sharing, Map.fetch!(@isolated, method), stream)
+
+        {Enum.zip_with(turns, sharing, fn turn, point -> Map.put(point, :turn, turn) end),
+         Map.put(streams, panel, stream)}
+      end)
+
+    turned
+  end
+
+  # Each point with the `turn` its value's rank in its band gives it.
+  defp turned(points, %{method: method} = position) do
+    points
+    |> Enum.group_by(fn point -> {point.panel, point.place, point.group} end)
+    |> Enum.flat_map(fn {_group, sharing} ->
+      sharing
+      |> ranked(Map.fetch!(@outermost, method), position)
+      |> Enum.zip_with(sharing, fn turn, point -> Map.put(point, :turn, turn) end)
+    end)
+  end
+
+  defp ranked([_alone], _outermost, _position), do: [0.0]
+
+  defp ranked(points, outermost, position) do
+    points
+    |> Enum.map(fn point -> point.value end)
+    |> Bands.turns(position.bandwidth, bins(position, points), outermost)
+  end
+
+  defp strip([_alone], _isolated, stream), do: {[0.0], stream}
+
+  defp strip(points, isolated, stream) do
+    points
+    |> Enum.map(fn point -> point.value end)
+    |> Texture.turns(isolated, stream)
+  end
+
+  defp bins(%{bins: :none, method: method}, _points) when method in [:quasirandom, :pseudorandom],
+    do: @places
+
+  defp bins(%{bins: :none}, points),
+    do: max(@fewest_places, ceil(length(points) / @band_points))
+
+  defp bins(%{bins: bins}, _points), do: bins
+
   # The `count`th of the van der Corput sequence in base 2: its binary digits mirrored about the
   # point, so 1, 2, 3, 4 give a half, a quarter, three quarters, an eighth.
   defp van_der_corput(count), do: van_der_corput(count, 0.5)
@@ -224,11 +312,19 @@ defmodule GigBeeswarm.Quasirandom do
 
   defp placed(group, width, position) do
     group
-    |> Enum.map(fn point -> point.value end)
-    |> Density.shares(position.bandwidth, position.bins)
+    |> shares(position)
     |> Enum.zip_with(group, fn share, point ->
       {point.index, point.centre + width * share * point.turn}
     end)
+  end
+
+  # How much of its width a group may spread over at each point's value.
+  defp shares(points, %{method: :tukey}), do: Enum.map(points, fn _point -> 1.0 end)
+
+  defp shares(points, position) do
+    points
+    |> Enum.map(fn point -> point.value end)
+    |> Density.shares(position.bandwidth, bins(position, points))
   end
 
   # A discrete axis's positions are integers until moved: every place comes out a double, so the

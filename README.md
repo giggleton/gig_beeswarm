@@ -31,10 +31,14 @@ GigDatasets.mpg()
 
 It takes Giggly's options for points, and the spreading's:
 
-- `method:`, `:quasirandom`, which spreads the points evenly and draws the same plot every time, or
-  `:pseudorandom`, which places them at random, the same for the same `seed:`;
+- `method:`, `:quasirandom`, which spreads the points evenly and draws the same plot every time;
+  `:pseudorandom`, which places them at random, the same for the same `seed:`; `:smiley` and
+  `:frowney`, which set near values in bands, the highest of each at its ends or the lowest
+  (`:maxout` and `:minout` are second names for them); or `:tukey` and `:tukey_dense`, a textured
+  strip, at random but with near values well apart, as wide at every value or within the density;
 - `width:`, how far a point may move, and `varwidth:`, whether smaller groups spread less;
-- `bandwidth:` and `bins:`, how smooth the density is and how finely it is worked out;
+- `bandwidth:` and `bins:`, how smooth the density is and how finely it is worked out, which for the
+  bands is also how many there are;
 - `dodge_width:`, which sets the groups at one position side by side, unless every group is a single
   point;
 - `orientation:`, for groups set along a continuous axis.
@@ -74,23 +78,28 @@ The [changelog](CHANGELOG.md) says what each release changed.
 
 ## Relationship to ggbeeswarm
 
-Checked against ggbeeswarm 0.7.3 on ggplot2 4.0.3: `geom_quasirandom/3` with the `:quasirandom` method
-places every point where ggbeeswarm's does, to within round-off, and `geom_beeswarm/3` packs circles as
-beeswarm 0.4.0, which ggbeeswarm packs with, does. Their code is not ported; the layouts are built
-from their documentation, and from running them.
+Checked against ggbeeswarm 0.7.3 on ggplot2 4.0.3: `geom_quasirandom/3` places every point where
+ggbeeswarm's does, to within round-off, by every method that draws nothing at random, and
+`geom_beeswarm/3` packs circles as beeswarm 0.4.0, which ggbeeswarm packs with, does. Their code is
+not ported; the layouts are built from their documentation, and from running them.
 
 Where it differs:
 
 - `varwidth: true` narrows a smaller group by the square root of its size over the largest group's,
   as ggbeeswarm's manual describes; in ggbeeswarm 0.7.3 the argument changes nothing.
-- `:pseudorandom` draws from `seed:`, 0 unless given, so a plot is drawn the same way every time;
-  ggbeeswarm's differs from one drawing to the next.
-- `geom_beeswarm/3` packs its points by their size as drawn, so they touch at `spacing: 1` whatever the
-  plot's size, and points of different sizes each take their own room. ggbeeswarm packs them before
-  the plot has a size, as though all were one size, and its `cex` is set by eye. Under `coord_radial()`
-  both bend the packed swarm, so there neither's points just touch.
+- `:tukey` and `:tukey_dense` are Tukey and Tukey's textured dot strips (1990) as vipor 0.4.7, which
+  ggbeeswarm draws on, makes them. The paper itself could not be found, so they are built from
+  vipor's manual and its output.
+- `:pseudorandom`, `:tukey` and `:tukey_dense` draw from `seed:`, 0 unless given, so a plot is drawn
+  the same way every time; ggbeeswarm's differ from one drawing to the next.
+- `geom_beeswarm/3` packs its points by their size as drawn, so they touch at `spacing: 1` whatever
+  the plot's size, and points of different sizes each take their own room. ggbeeswarm packs them
+  before the plot has a size, as though all were one size, and its `cex` is set by eye. Under
+  `coord_radial()` both bend the packed swarm, so there neither's points just touch.
 - A continuous axis is not widened for the points `geom_beeswarm/3` moves past its ends, as
   ggbeeswarm's is, since they are moved once the axes are set.
 - `method: :compact_swarm` is R's `"compactswarm"`; `preserve_data_axis:` is its
-  `preserve.data.axis`; `side:` is `:both`, `:after` and `:before` for its 0, 1 and -1; and dodging is Giggly's own, for its `dodge.width`.
+  `preserve.data.axis`; `side:` is `:both`, `:after` and `:before` for its 0, 1 and -1; and dodging
+  is Giggly's own, for its `dodge.width`.
+- `method: :tukey_dense` is R's `"tukeyDense"`.
 - `bins:` is R's `nbins`, and `dodge_width:` its `dodge.width`.

@@ -9,11 +9,25 @@ defmodule GigBeeswarm.Quasirandom.Options do
   def schema do
     [
       method: [
-        type: {:in, [:quasirandom, :pseudorandom]},
+        type:
+          {:in,
+           [
+             :quasirandom,
+             :pseudorandom,
+             :smiley,
+             :frowney,
+             :maxout,
+             :minout,
+             :tukey,
+             :tukey_dense
+           ]},
         default: :quasirandom,
         doc:
-          "How the points are spread within the density: evenly, in turn (`:quasirandom`), or at " <>
-            "random (`:pseudorandom`)."
+          "How the points are spread within the density: evenly, in turn (`:quasirandom`); at " <>
+            "random (`:pseudorandom`); in bands of near values, each band's highest values " <>
+            "outermost (`:smiley`, or `:maxout`) or its lowest (`:frowney`, or `:minout`); or as " <>
+            "a textured strip, at random but evenly (`:tukey_dense`), or that and as wide at " <>
+            "every value (`:tukey`)."
       ],
       width: [
         type: {:custom, __MODULE__, :validate_width, []},
@@ -32,8 +46,11 @@ defmodule GigBeeswarm.Quasirandom.Options do
       ],
       bins: [
         type: {:custom, __MODULE__, :validate_bins, []},
-        default: 1024,
-        doc: "How many places the density is worked out at, a whole number of 2 or more."
+        doc:
+          "How many places the density is worked out at, a whole number of 2 or more. The methods " <>
+            "that set points in bands cut them at these places, so more makes narrower bands of " <>
+            "fewer points. Where none is given, 1024 for `:quasirandom` and `:pseudorandom`, and a " <>
+            "fifth as many as the group's points for the others."
       ],
       varwidth: [
         type: :boolean,
@@ -59,7 +76,9 @@ defmodule GigBeeswarm.Quasirandom.Options do
       seed: [
         type: :integer,
         default: 0,
-        doc: "The seed `:pseudorandom` draws from: the same seed draws the same plot."
+        doc:
+          "The seed `:pseudorandom`, `:tukey` and `:tukey_dense` draw from: the same seed draws " <>
+            "the same plot."
       ]
     ]
   end

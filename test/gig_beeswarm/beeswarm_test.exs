@@ -1,7 +1,8 @@
 defmodule GigBeeswarm.BeeswarmTest do
   use ExUnit.Case, async: true
 
-  alias Giggly.Plot
+  alias GigBeeswarm.Beeswarm
+  alias Giggly.{DataFrame, Geom, Plot}
 
   # Where points are drawn is read off the drawing, which alone knows the panel's size: each
   # circle's middle and radius, in points, to the hundredth SVG holds.
@@ -182,6 +183,16 @@ defmodule GigBeeswarm.BeeswarmTest do
       assert middle(priority: :density) in [2, 3]
     end
 
+    test "smooths the values by the density's own bandwidth to find where most lie" do
+      # Golden: priority = "density". Smoothed twice as much, most would lie at 3.8.
+      moves =
+        %{"group" => List.duplicate("a", 7), "value" => [1.2, 1.7, 3.3, 3.8, 6, 6, 8.1]}
+        |> plot()
+        |> moves(priority: :density, spacing: 20)
+
+      assert Enum.find_index(across(moves), fn move -> abs(move) < @hundredth end) == 2
+    end
+
     test "puts any in the middle, the same for the same seed" do
       middles = Enum.map(1..12, fn seed -> middle(priority: :random, seed: seed) end)
       assert middles == Enum.map(1..12, fn seed -> middle(priority: :random, seed: seed) end)
@@ -257,6 +268,38 @@ defmodule GigBeeswarm.BeeswarmTest do
       assert_near(moves, [0, 0.45, -0.45, 0.45, -0.45, 0.45, -0.45, 0.45, -0.45], 1.0e-3)
     end
 
+    test "carries points on from the middle where they are on the lower side" do
+      moves = row_moves(corral: :wrap, corral_width: 0.45, side: :before)
+      assert_near(moves, [0, -0.1, -0.2, -0.3, -0.4, -0.05, -0.15, -0.25, -0.35], 1.0e-3)
+    end
+
+    test "keeps points moved up and down between its edges" do
+      table = plot(@row, %{x: :value, y: :group})
+      plain = circles(Plot.geom_point(table))
+      unit = hd(plain).down - List.last(plain).down
+
+      moves =
+        table
+        |> moves(
+          spacing: 0.1 * unit / @diameter,
+          corral: :gutter,
+          corral_width: 0.25,
+          side: :after
+        )
+        |> Enum.take(9)
+        |> Enum.map(fn {_across, down} -> -down / unit end)
+
+      assert_near(moves, [0, 0.1, 0.2, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25], 1.0e-3)
+    end
+
+    test "leaves a point at an infinite position where it is" do
+      %{"place" => [1, 1, :infinity], "value" => [5, 5, 5]}
+      |> plot(%{x: :place, y: :value})
+      |> moves(orientation: :x, corral: :gutter)
+      |> List.last()
+      |> then(fn move -> assert move == {0.0, 0.0} end)
+    end
+
     test "is on the lower side where the points are" do
       moves = row_moves(corral: :gutter, corral_width: 0.45, side: :before)
       assert_near(moves, [0, -0.1, -0.2, -0.3, -0.4, -0.45, -0.45, -0.45, -0.45], 1.0e-3)
@@ -296,6 +339,40 @@ defmodule GigBeeswarm.BeeswarmTest do
       assert_near(
         Enum.map(moves, fn {_across, down} -> down end),
         [0, -@diameter, @diameter],
+        @hundredth
+      )
+    end
+
+    test "packs points by how far apart their values are across, where they run across" do
+      count = 60
+
+      refute crowd(count)
+             |> plot(%{x: :value, y: :group})
+             |> GigBeeswarm.geom_beeswarm()
+             |> circles()
+             |> overlap?()
+    end
+
+    test "keeps points touching where it is stretched and shown reversed" do
+      table = %{"place" => [1, 1, 1, 2], "value" => [5, 5, 5, 6]}
+
+      sideways =
+        table
+        |> plot(%{x: :place, y: :value})
+        |> Plot.coord_transform(x: :sqrt, reverse: :x)
+        |> moves(side: :after)
+
+      assert_near(across(sideways), [0, -@diameter, -2 * @diameter, 0], @hundredth)
+
+      upward =
+        table
+        |> plot(%{x: :value, y: :place})
+        |> Plot.coord_transform(y: :sqrt, reverse: :y)
+        |> moves(side: :after, orientation: :y)
+
+      assert_near(
+        Enum.map(upward, fn {_across, down} -> down end),
+        [0, @diameter, 2 * @diameter, 0],
         @hundredth
       )
     end
@@ -409,6 +486,24 @@ defmodule GigBeeswarm.BeeswarmTest do
       )
     end
 
+    # A half circle's panel is not square, so a move along the angle goes by its width alone.
+    test "measure a move across by the panel's own width" do
+      plot =
+        %{"place" => [0, 0, 0, 1, 1], "value" => [5, 5, 5, 10, 10]}
+        |> plot(%{x: :place, y: :value, group: :place})
+        |> GigBeeswarm.geom_beeswarm(spacing: 5.483)
+        |> Plot.geom_blank(data: %{"place" => [-0.4, 1.4], "value" => [-1, 11]})
+        |> Plot.coord_radial(start: -:math.pi() / 2, end: :math.pi() / 2)
+
+      assert_bent(plot, [267.03, 278.81, 256.54, 540.77, 559.21], [
+        340.70,
+        330.02,
+        352.65,
+        266.67,
+        287.68
+      ])
+    end
+
     test "leave points where plain ones are on axes with no extent" do
       for corral <- [:none, :wrap] do
         moves =
@@ -480,6 +575,24 @@ defmodule GigBeeswarm.BeeswarmTest do
       start = (List.last(plain).down - hd(plain).down) / 100
 
       assert_in_delta hd(swarmed).down - hd(plain).down, @diameter / 2 - start, @hundredth
+    end
+
+    test "starts from the lowest row, whichever way values run, as a hex grid shows" do
+      # The lowest row is a quarter of a point before the middle; the next, a quarter after it.
+      for options <- [[], [reverse: :y]] do
+        [lowest | _rest] = moves(Plot.coord_cartesian(plot(@gridded), options), method: :hex)
+        assert_in_delta elem(lowest, 0), -@diameter / 4, @hundredth
+      end
+    end
+
+    test "is counted without the infinite values, which stay where they are" do
+      infinite =
+        Map.update!(@gridded, "value", fn values -> List.replace_at(values, 3, :infinity) end)
+
+      moves = moves(plot(infinite), method: :square)
+
+      assert Enum.at(moves, 3) == {0.0, 0.0}
+      assert Enum.take(moves, 1) == Enum.take(moves(plot(@gridded), method: :square), 1)
     end
 
     test "moves values across where they run across, its rows filling upward" do
@@ -589,9 +702,29 @@ defmodule GigBeeswarm.BeeswarmTest do
       assert_in_delta second.across - first.across, 2 * first.radius + 0.71, 0.03
     end
 
+    test "takes no room where it is not drawn for want of a shape" do
+      table = %{
+        "group" => ["a", "a", "a"],
+        "value" => [5, 5, 5],
+        "kind" => ["u", nil, "u"]
+      }
+
+      drawn =
+        table
+        |> plot()
+        |> GigBeeswarm.geom_beeswarm(%{shape: :kind}, show_legend: false, priority: :none)
+        |> circles()
+
+      assert [first, second] = drawn
+      assert_in_delta second.across - first.across, @diameter, @hundredth
+    end
+
     test "stays at the panel's edge where its value is infinite" do
       table = %{"group" => ["a", "a", "a", "a"], "value" => [5, :infinity, 5, :infinity]}
-      assert_near(across(moves(plot(table), [])), [0, 0, @diameter, 0], @hundredth)
+      moves = moves(plot(table), [])
+
+      assert_near(across(moves), [0, 0, @diameter, 0], @hundredth)
+      assert Enum.all?(moves, fn {_across, down} -> down == 0 end)
     end
   end
 
@@ -599,12 +732,34 @@ defmodule GigBeeswarm.BeeswarmTest do
     assert circles(GigBeeswarm.geom_beeswarm(plot(%{"group" => ["a"], "value" => [nil]}))) == []
   end
 
+  test "draws nothing in a panel given no rows" do
+    # Giggly 0.5.0 gives a geom no such panel, so it is asked directly.
+    frame = DataFrame.new(x: [], y: [])
+    assert Geom.draw_panel(Geom.new(Beeswarm, []), frame, :no_context) == []
+  end
+
   test "draws a legend's key as a point's" do
     keys = fn plot -> plot |> circles() |> Enum.take(-2) end
     table = plot(@pairs)
 
-    assert keys.(GigBeeswarm.geom_beeswarm(table, %{color: :side}, [])) ==
-             keys.(Plot.geom_point(table, %{color: :side}, []))
+    # Points of 12 are larger than a key, which grows to hold them.
+    for options <- [[], [size: 12]] do
+      assert keys.(GigBeeswarm.geom_beeswarm(table, %{color: :side}, options)) ==
+               keys.(Plot.geom_point(table, %{color: :side}, options))
+    end
+  end
+
+  test "refuses a layer with no y, naming it" do
+    error =
+      assert_raise ArgumentError, fn ->
+        %{"value" => [1, 2]}
+        |> plot(%{x: :value})
+        |> GigBeeswarm.geom_beeswarm()
+        |> Giggly.to_svg()
+      end
+
+    assert error.message =~ "y"
+    assert error.message =~ "geom_beeswarm"
   end
 
   test "refuses an option it cannot place points by, naming the value" do

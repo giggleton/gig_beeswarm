@@ -182,6 +182,7 @@ defmodule GigBeeswarm.Beeswarm do
     |> DataFrame.put(:highest_value, List.duplicate(highest, count))
   end
 
+  # Giggly 0.5.0 draws a layer only in the panels that hold a row of it, but does not promise to.
   @impl Giggly.Geom
   def draw_panel(geom, frame, context) do
     case DataFrame.row_count(frame) do
