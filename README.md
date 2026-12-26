@@ -6,7 +6,7 @@ group's shape.
 
 ## Installation
 
-Not yet on Hex. Once it is, add it to your dependencies in `mix.exs`, beside Giggly:
+Add it to your dependencies in `mix.exs`, beside Giggly:
 
 ```elixir
 def deps do
@@ -15,6 +15,18 @@ def deps do
     {:gig_beeswarm, "~> 0.1.0"}
   ]
 end
+```
+
+In a Livebook notebook's setup cell, install `kino_giggly` with them, which draws the plot a cell
+ends with; the examples below take their data from `gig_datasets`:
+
+```elixir
+Mix.install([
+  {:giggly, "~> 0.5.0"},
+  {:gig_beeswarm, "~> 0.1.0"},
+  {:kino_giggly, "~> 0.4.0"},
+  {:gig_datasets, "~> 0.2.0"}
+])
 ```
 
 ## Use
@@ -74,7 +86,9 @@ It takes Giggly's options for points, and the packing's:
 Groups at one position are set side by side by Giggly's own `position: {:dodge, width: 0.8}`. Under
 `coord_radial/2` the finished swarm is bent with the axes, so its points overlap or stand apart.
 
-The [changelog](CHANGELOG.md) says what each release changed.
+The [changelog](CHANGELOG.md) says what each release changed, and the notebook
+[`notebooks/gig_beeswarm.livemd`](https://github.com/giggleton/gig_beeswarm/blob/main/notebooks/gig_beeswarm.livemd)
+shows both layers and what their options do.
 
 ## Relationship to ggbeeswarm
 
@@ -98,8 +112,7 @@ Where it differs:
   `coord_radial()` both bend the packed swarm, so there neither's points just touch.
 - A continuous axis is not widened for the points `geom_beeswarm/3` moves past its ends, as
   ggbeeswarm's is, since they are moved once the axes are set.
-- `method: :compact_swarm` is R's `"compactswarm"`; `preserve_data_axis:` is its
-  `preserve.data.axis`; `side:` is `:both`, `:after` and `:before` for its 0, 1 and -1; and dodging
-  is Giggly's own, for its `dodge.width`.
-- `method: :tukey_dense` is R's `"tukeyDense"`.
+- `method: :compact_swarm` is R's `"compactswarm"`, and `:tukey_dense` its `"tukeyDense"`;
+  `preserve_data_axis:` is its `preserve.data.axis`; `side:` is `:both`, `:after` and `:before` for
+  its 0, 1 and -1; and dodging is Giggly's own, for its `dodge.width`.
 - `bins:` is R's `nbins`, and `dodge_width:` its `dodge.width`.

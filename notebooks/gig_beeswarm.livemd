@@ -1,0 +1,267 @@
+# GigBeeswarm: points side by side
+
+```elixir
+Mix.install([
+  {:giggly, "~> 0.5.0"},
+  {:gig_beeswarm, "~> 0.1.0"},
+  {:kino_giggly, "~> 0.4.0"},
+  {:gig_datasets, "~> 0.2.0"}
+])
+
+alias Giggly.Plot
+
+mpg = GigDatasets.mpg()
+```
+
+## About this notebook
+
+GigBeeswarm draws the points of each group side by side where they would lie on one another, so
+every value shows and the points together show the group's shape. It has two layers for a
+`Giggly.Plot`:
+
+* `GigBeeswarm.geom_quasirandom/3` spreads the points within the density of their group's values,
+  wide where many lie close together and narrow where few do;
+* `GigBeeswarm.geom_beeswarm/3` packs them, each moved by just enough that none overlaps another.
+
+Each takes Giggly's options for points beside its own. A plot is described with `Giggly.Plot` and
+drawn with `Giggly.to_svg/2`. The setup cell aliases `Giggly.Plot`, so the cells write `Plot.new/2`,
+and installs `kino_giggly`, which draws the plot a cell ends with below the cell. The data is
+`GigDatasets.mpg/0`, the fuel economy of 234 cars, bound to `mpg`: `hwy` is each car's miles to the
+gallon on the highway and `class` its kind.
+
+## The points as they are
+
+Many cars of a class do the same whole number of miles to the gallon, so plain points hide one
+another:
+
+```elixir
+classes = Plot.new(mpg, %{x: :class, y: :hwy})
+
+Plot.geom_point(classes)
+```
+
+## Within the density
+
+`geom_quasirandom/3` shows all 234. The points of a class take turns at places that fill its width
+evenly, so the same plot is drawn every time:
+
+```elixir
+GigBeeswarm.geom_quasirandom(classes)
+```
+
+`width:` is how far a point may move either way, in the units of the axis, where the classes are 1
+apart. `varwidth: true` spreads a smaller class less, by the square root of its number of cars:
+
+```elixir
+GigBeeswarm.geom_quasirandom(classes, width: 0.2)
+```
+
+```elixir
+GigBeeswarm.geom_quasirandom(classes, varwidth: true)
+```
+
+`bandwidth:` is how smooth the density is. At the default, 0.5, the points follow each bump of the
+values; a larger number smooths the bumps away:
+
+```elixir
+GigBeeswarm.geom_quasirandom(classes, bandwidth: 2)
+```
+
+### Other ways to spread them
+
+`method: :pseudorandom` puts each point at a random place within the density, the same for the same
+`seed:`:
+
+```elixir
+GigBeeswarm.geom_quasirandom(classes, method: :pseudorandom, seed: 1)
+```
+
+`:smiley` and `:frowney` set near values in bands, each band's highest values at its ends, or its
+lowest. Bands show best in one large group, so these plots draw how long each of 272 eruptions of
+the Old Faithful geyser lasted, in minutes. `bins:` sets how many bands there are, unless given
+about one for every five points; fewer make each band's curve plainer:
+
+```elixir
+minutes = GigDatasets.faithful()[:eruptions]
+eruptions = [geyser: List.duplicate("Old Faithful", length(minutes)), minutes: minutes]
+geyser = Plot.new(eruptions, %{x: :geyser, y: :minutes})
+
+GigBeeswarm.geom_quasirandom(geyser, method: :smiley, bins: 15)
+```
+
+```elixir
+GigBeeswarm.geom_quasirandom(geyser, method: :frowney, bins: 15)
+```
+
+`:tukey` draws a textured strip as wide at every value, its points at random but well apart, with a
+value that has none near it in the middle. `:tukey_dense` narrows the strip by the density:
+
+```elixir
+GigBeeswarm.geom_quasirandom(geyser, method: :tukey)
+```
+
+```elixir
+GigBeeswarm.geom_quasirandom(geyser, method: :tukey_dense)
+```
+
+## Side by side
+
+`geom_beeswarm/3` packs the points, touching but not overlapping. A swarm is as wide as its points
+need, so smaller points keep the largest classes apart:
+
+```elixir
+GigBeeswarm.geom_beeswarm(classes, size: 0.8)
+```
+
+The points are packed by their size on the page as the plot is drawn, so they touch at any size of
+plot:
+
+```elixir
+GigBeeswarm.geom_beeswarm(geyser, size: 3)
+```
+
+Points of different sizes each take their own room. Here a point's size is its car's engine's, in
+litres:
+
+```elixir
+mpg
+|> Plot.new(%{x: :drv, y: :cty, size: :displ})
+|> GigBeeswarm.geom_beeswarm(shape: 21, fill: "white")
+|> Plot.scale_size_continuous(range: {0.5, 3})
+```
+
+`spacing:` sets the points further apart or closer, as a multiple of their size:
+
+```elixir
+GigBeeswarm.geom_beeswarm(geyser, spacing: 1.5)
+```
+
+### Which point goes where
+
+`:swarm`, the default, places the points one at a time, each as near the middle as those before it
+leave room:
+
+```elixir
+GigBeeswarm.geom_beeswarm(geyser)
+```
+
+`:compact_swarm` places next whichever can sit nearest the middle, which makes a narrower swarm:
+
+```elixir
+GigBeeswarm.geom_beeswarm(geyser, method: :compact_swarm)
+```
+
+`priority:` says which points are placed first, and so lie nearest the middle: the lowest values
+unless given, or the highest (`:descending`), those where most lie (`:density`), any (`:random`) or
+the table's first (`:none`):
+
+```elixir
+GigBeeswarm.geom_beeswarm(geyser, priority: :density)
+```
+
+### On a grid
+
+`:square`, `:hex` and `:center` set the points in rows, each value moved to its row's by up to half
+a point. `preserve_data_axis: true` leaves the values where they are, though points of neighbouring
+rows may then overlap:
+
+```elixir
+GigBeeswarm.geom_beeswarm(geyser, method: :hex)
+```
+
+```elixir
+GigBeeswarm.geom_beeswarm(geyser, method: :center)
+```
+
+```elixir
+GigBeeswarm.geom_beeswarm(geyser, method: :square, preserve_data_axis: true)
+```
+
+### On one side
+
+`side: :after` sends every point to the higher side of its position, and `side: :before` to the
+lower:
+
+```elixir
+GigBeeswarm.geom_beeswarm(geyser, side: :after)
+```
+
+### Keeping a swarm in
+
+A crowded swarm runs into its neighbours. `corral:` says what becomes of the points outside a space
+0.9 wide, or `corral_width:`: `:gutter` gathers them at its edges, `:wrap` carries them on from its
+other edge, `:random` puts them anywhere within it, and `:omit` leaves them out:
+
+```elixir
+GigBeeswarm.geom_beeswarm(classes, size: 1.5, corral: :gutter)
+```
+
+```elixir
+GigBeeswarm.geom_beeswarm(classes, size: 1.5, corral: :wrap)
+```
+
+## Colours, and groups side by side
+
+A mapped colour colours the points, and those at one position still make one swarm. Here it is each
+car's drive, front, rear or four-wheel:
+
+```elixir
+mpg
+|> Plot.new(%{x: :class, y: :hwy, colour: :drv})
+|> GigBeeswarm.geom_beeswarm(size: 0.5)
+```
+
+`dodge_width:` sets each group's points beside the others for `geom_quasirandom/3`, and Giggly's own
+`position: {:dodge, width: 6}` does for `geom_beeswarm/3`. The groups here stand along a continuous
+axis, the cars' years, 9 apart, so `orientation: :x` says which way the points move:
+
+```elixir
+drives = Plot.new(mpg, %{x: :year, y: :hwy, colour: :drv, group: :drv})
+
+drives
+|> GigBeeswarm.geom_quasirandom(orientation: :x, dodge_width: 6)
+|> Plot.scale_x_continuous(breaks: [1999, 2008])
+```
+
+```elixir
+drives
+|> GigBeeswarm.geom_beeswarm(orientation: :x, position: {:dodge, width: 6}, size: 0.8)
+|> Plot.scale_x_continuous(breaks: [1999, 2008])
+```
+
+## Values running across
+
+Where y is the one discrete axis the points move up and down instead:
+
+```elixir
+mpg
+|> Plot.new(%{x: :hwy, y: :class})
+|> GigBeeswarm.geom_quasirandom()
+```
+
+## With other layers
+
+Over a violin of the same values:
+
+```elixir
+classes
+|> Plot.geom_violin(fill: "grey", alpha: 0.4)
+|> GigBeeswarm.geom_quasirandom(size: 1)
+```
+
+The spreading is a position, `GigBeeswarm.Quasirandom`, that any layer may take, so a layer of text
+moves as the points do. Here it writes the names of the cars that do more than 40 miles to the
+gallon beside their points:
+
+```elixir
+names =
+  Enum.zip_with(mpg[:model], mpg[:hwy], fn model, miles ->
+    if miles > 40, do: model, else: ""
+  end)
+
+mpg
+|> Keyword.put(:name, names)
+|> Plot.new(%{x: :class, y: :hwy})
+|> GigBeeswarm.geom_quasirandom()
+|> Plot.geom_text(%{label: :name}, position: GigBeeswarm.Quasirandom, hjust: -0.2, size: 3)
+```

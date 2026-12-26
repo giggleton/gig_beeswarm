@@ -629,6 +629,22 @@ defmodule GigBeeswarm.QuasirandomTest do
       end
     end
 
+    test "draw the groups' strips one after another, along the axis" do
+      # More groups than a small map holds in order.
+      names = Enum.map(1..40, fn index -> "g#{String.pad_leading("#{index}", 2, "0")}" end)
+
+      {expected, _stream} =
+        Enum.flat_map_reduce(1..40, :rand.seed_s(:exsss, 0), fn centre, stream ->
+          {turns, stream} = Texture.turns([5, 5, 5], :centred, stream)
+          {Enum.map(turns, fn turn -> centre + 0.4 * turn end), stream}
+        end)
+
+      names
+      |> Enum.flat_map(fn name -> List.duplicate(name, 3) end)
+      |> across(List.duplicate(5, 120), method: :tukey)
+      |> assert_places(expected)
+    end
+
     test "draw each panel's points afresh, whatever other panels hold" do
       places = fn panels ->
         %{
