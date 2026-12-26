@@ -45,13 +45,39 @@ The spreading is a position, `GigBeeswarm.Quasirandom`, so another layer can mov
 Giggly.Plot.geom_text(plot, %{label: :model}, position: GigBeeswarm.Quasirandom)
 ```
 
+`geom_beeswarm/3` packs the points side by side instead, each moved by just enough that none overlaps
+another, at whatever size the plot is drawn:
+
+```elixir
+GigDatasets.mpg()
+|> Giggly.Plot.new(%{x: :class, y: :hwy})
+|> GigBeeswarm.geom_beeswarm(size: 1)
+|> Giggly.to_svg()
+```
+
+It takes Giggly's options for points, and the packing's:
+
+- `method:`, `:swarm`, which places the points one at a time, `:compact_swarm`, which makes a
+  narrower swarm, or `:square`, `:hex` or `:center`, which set the points in rows on a grid;
+- `preserve_data_axis:`, whether points on a grid stay at their own values rather than their rows';
+- `spacing:`, how far apart the points are set, as a multiple of their size;
+- `side:`, whether they go both ways from the middle, or only `:before` it or `:after` it;
+- `priority:`, which points are placed first, and so lie nearest the middle;
+- `corral:` and `corral_width:`, what becomes of points in a swarm wider than its space: a crowded
+  one otherwise runs into its neighbours, and past the panel's edge, where it is cut off;
+- `orientation:`, for groups set along a continuous axis, and `seed:`, for what is drawn at random.
+
+Groups at one position are set side by side by Giggly's own `position: {:dodge, width: 0.8}`. Under
+`coord_radial/2` the finished swarm is bent with the axes, so its points overlap or stand apart.
+
 The [changelog](CHANGELOG.md) says what each release changed.
 
 ## Relationship to ggbeeswarm
 
 Checked against ggbeeswarm 0.7.3 on ggplot2 4.0.3: `geom_quasirandom/3` with the `:quasirandom` method
-places every point where ggbeeswarm's does, to within round-off. Its code is not ported; the layout
-is built from its documentation, and from running it.
+places every point where ggbeeswarm's does, to within round-off, and `geom_beeswarm/3` packs circles as
+beeswarm 0.4.0, which ggbeeswarm packs with, does. Their code is not ported; the layouts are built
+from their documentation, and from running them.
 
 Where it differs:
 
@@ -59,4 +85,12 @@ Where it differs:
   as ggbeeswarm's manual describes; in ggbeeswarm 0.7.3 the argument changes nothing.
 - `:pseudorandom` draws from `seed:`, 0 unless given, so a plot is drawn the same way every time;
   ggbeeswarm's differs from one drawing to the next.
+- `geom_beeswarm/3` packs its points by their size as drawn, so they touch at `spacing: 1` whatever the
+  plot's size, and points of different sizes each take their own room. ggbeeswarm packs them before
+  the plot has a size, as though all were one size, and its `cex` is set by eye. Under `coord_radial()`
+  both bend the packed swarm, so there neither's points just touch.
+- A continuous axis is not widened for the points `geom_beeswarm/3` moves past its ends, as
+  ggbeeswarm's is, since they are moved once the axes are set.
+- `method: :compact_swarm` is R's `"compactswarm"`; `preserve_data_axis:` is its
+  `preserve.data.axis`; `side:` is `:both`, `:after` and `:before` for its 0, 1 and -1; and dodging is Giggly's own, for its `dodge.width`.
 - `bins:` is R's `nbins`, and `dodge_width:` its `dodge.width`.

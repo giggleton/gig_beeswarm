@@ -6,9 +6,10 @@
 
 gig_beeswarm is one small library with one API module, `GigBeeswarm`: its layer functions are what a
 user calls. Beneath it, a position such as `GigBeeswarm.Quasirandom` is public too, since a user may
-give it to any layer's `position:`; the maths it rests on, such as `GigBeeswarm.Density`, is internal
+give it to any layer's `position:`; the maths it rests on, such as `GigBeeswarm.Density`, and the
+geom `GigBeeswarm.Beeswarm` with its drawing, panel, packing and grid, are internal
 (`@moduledoc false`). Toward Giggly, gig_beeswarm is a plugin, and uses only Giggly's plugin API: the
-behaviours it adopts (`Giggly.Position`) and the modules and functions Giggly documents for plugins.
+behaviours it adopts (`Giggly.Position`, `Giggly.Geom`, `Giggly.Drawing`) and the modules and functions Giggly documents for plugins.
 A call into any part of Giggly that is `@moduledoc false` or `@doc false` is a finding.
 
 Nothing checks this but the review. gig_beeswarm has no `use Boundary`, and Giggly's boundary

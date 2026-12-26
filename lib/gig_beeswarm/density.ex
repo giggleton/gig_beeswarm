@@ -15,10 +15,11 @@ defmodule GigBeeswarm.Density do
   @cut 3
 
   # Each value's share, in the values' order, of the greatest density at any of `count` places, the
-  # bandwidth `adjustment` times Silverman's. `values` is a list of numbers, `count` 2 or more.
+  # bandwidth `adjustment` times Silverman's. `values` is a list of two numbers or more, `count` 2 or
+  # more.
   @doc false
   @spec shares([number(), ...], number(), pos_integer()) :: [float()]
-  def shares([_first | _rest] = values, adjustment, count) do
+  def shares([_first, _second | _rest] = values, adjustment, count) do
     bandwidth = adjustment * bandwidth(values)
     {least, greatest} = Enum.min_max(values)
     ends = {least - @cut * bandwidth, greatest + @cut * bandwidth}
@@ -87,9 +88,8 @@ defmodule GigBeeswarm.Density do
   defp quartile(ordered, share) do
     place = (tuple_size(ordered) - 1) * share
     below = trunc(place)
-    above = min(below + 1, tuple_size(ordered) - 1)
     low = elem(ordered, below)
-    low + (place - below) * (elem(ordered, above) - low)
+    low + (place - below) * (elem(ordered, below + 1) - low)
   end
 
   # How many points the grid takes for `count` places.
@@ -148,16 +148,15 @@ defmodule GigBeeswarm.Density do
 
   defp step({from, to}, count), do: (to - from) / (count - 1)
 
-  # Heights evenly spaced between two ends, read anywhere between them by linear interpolation.
+  # Heights evenly spaced between two ends, read anywhere short of the last by linear interpolation.
   defp curve(ends, heights), do: {ends, List.to_tuple(heights)}
 
   defp read({{from, _to} = ends, heights}, places) do
     step = step(ends, tuple_size(heights))
-    last_span = tuple_size(heights) - 2
 
     Enum.map(places, fn at ->
       place = (at - from) / step
-      below = min(trunc(place), last_span)
+      below = trunc(place)
       low = elem(heights, below)
       low + (place - below) * (elem(heights, below + 1) - low)
     end)

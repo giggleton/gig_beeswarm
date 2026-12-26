@@ -1,8 +1,9 @@
 # gig_beeswarm
 
 Points for Giggly set side by side where they would lie on one another, as a Giggly plugin after R's
-ggbeeswarm: `geom_quasirandom/3` on `GigBeeswarm`, Giggly's points moved by a position of its own,
-`GigBeeswarm.Quasirandom`. It takes Giggly from Hex (`mix.exs`); Giggly is worked on in its own
+ggbeeswarm: on `GigBeeswarm`, `geom_quasirandom/3`, Giggly's points moved by a position of its own,
+`GigBeeswarm.Quasirandom`, and `geom_beeswarm/3`, points packed side by side by a geom of its own once
+the panel's size is known. It takes Giggly from Hex (`mix.exs`); Giggly is worked on in its own
 session, never edited from here. The scope, its decisions and what is built next are in
 `~/.claude/plans/gig-beeswarm.md`.
 

@@ -32,7 +32,7 @@ defmodule GigBeeswarm.Quasirandom do
 
   use Giggly.Position
 
-  alias GigBeeswarm.Density
+  alias GigBeeswarm.{Axes, Density}
   alias GigBeeswarm.Quasirandom.Options
   alias Giggly.DataFrame
 
@@ -72,7 +72,7 @@ defmodule GigBeeswarm.Quasirandom do
 
   @impl Giggly.Position
   def compute_layer(position, frame, axis_types) do
-    {across, along} = axes(position.orientation, axis_types)
+    {across, along} = Axes.across_and_along(position.orientation, axis_types)
 
     moved =
       frame
@@ -95,13 +95,6 @@ defmodule GigBeeswarm.Quasirandom do
     groups = DataFrame.pull(frame, :group)
     if Enum.uniq(groups) == groups, do: :none, else: position.dodge_width
   end
-
-  # The axis points move across and the one their values lie along: values up unless y is the one
-  # discrete axis.
-  defp axes(:x, _axis_types), do: {:x, :y}
-  defp axes(:y, _axis_types), do: {:y, :x}
-  defp axes(:none, %{x: x, y: :discrete}) when x != :discrete, do: {:y, :x}
-  defp axes(:none, _axis_types), do: {:x, :y}
 
   # The rows with a place and a value, the only ones moved, each with where it stands in the table.
   defp points(frame, across, along) do
@@ -182,7 +175,6 @@ defmodule GigBeeswarm.Quasirandom do
 
   defp space(centres) do
     centres
-    |> Enum.uniq()
     |> Enum.sort()
     |> Enum.chunk_every(2, 1, :discard)
     |> Enum.map(fn [low, high] -> high - low end)

@@ -105,6 +105,12 @@ defmodule GigBeeswarm.QuasirandomTest do
       assert_places(across(List.duplicate("a", 3), [0.1, 0.1, 0.1]), [1, 0.8, 1.2])
     end
 
+    test "goes by the values, not by where they stand in the table" do
+      values = [0, 1, 2, 10]
+      group = List.duplicate("a", 4)
+      assert_places(across(group, values), Enum.reverse(across(group, Enum.reverse(values))))
+    end
+
     test "leaves a lone point in the middle" do
       assert across(["a", "b"], [3, 4]) == [1.0, 2.0]
     end
@@ -125,6 +131,7 @@ defmodule GigBeeswarm.QuasirandomTest do
       # Golden: groups at 1, 5 and 6, and at 0 and 10, two values each.
       assert_places(numbered([1, 5, 6]), [1, 0.8, 5, 4.8, 6, 5.8], @rounded)
       assert_places(numbered([0, 10]), [0, -2, 10, 8], @rounded)
+      assert_places(numbered([6, 1, 5]), [6, 5.8, 1, 0.8, 5, 4.8], @rounded)
     end
 
     test "is 0.4 where one group stands alone" do
@@ -210,6 +217,26 @@ defmodule GigBeeswarm.QuasirandomTest do
 
     test "spreads the groups at a position together where no width is given" do
       assert_places(sides([]), across(@groups, @values))
+    end
+
+    test "sets the groups in their own order, whichever comes first in the table" do
+      # The first test's rows, last first.
+      table = %{
+        "group" => Enum.reverse(@groups),
+        "value" => Enum.reverse(@values),
+        "side" => Enum.reverse(@sides)
+      }
+
+      places =
+        table
+        |> layer(%{x: :group, y: :value, color: :side}, dodge_width: 0.8)
+        |> DataFrame.pull(:x)
+
+      # The two rows at 3 and at 4 in b trade turns with their order; every other row keeps its own.
+      assert_places(
+        places |> Enum.reverse() |> Enum.take(12),
+        [dodge_width: 0.8] |> sides() |> Enum.take(12)
+      )
     end
 
     test "leaves the only group at a position in the middle" do
@@ -348,10 +375,28 @@ defmodule GigBeeswarm.QuasirandomTest do
 
   test "leaves a point with a missing or infinite value where it is, and out of the density" do
     # Compared with the same points without it.
-    [first, _missing, second, _infinite, third] =
+    [first, missing, second, infinite, third] =
       across(List.duplicate("a", 5), [3, nil, 4, :infinity, 5])
 
+    assert {missing, infinite} == {1.0, 1.0}
+
     assert [first, second, third] == across(List.duplicate("a", 3), [3, 4, 5])
+  end
+
+  test "leaves the points of a layer with no values where they are" do
+    assert across(["a", "b"], [nil, nil]) == [1.0, 2.0]
+  end
+
+  test "refuses a layer with no y, saying what it needs it for" do
+    error =
+      assert_raise ArgumentError, fn ->
+        %{"value" => [1, 2]}
+        |> Plot.new(%{x: :value})
+        |> Plot.geom_rug(position: Quasirandom)
+        |> Giggly.layer_data()
+      end
+
+    assert error.message =~ ":y"
   end
 
   describe "the pseudorandom method" do
@@ -377,6 +422,31 @@ defmodule GigBeeswarm.QuasirandomTest do
     test "draws the same places for the same seed and others for another" do
       assert random(seed: 3) == random(seed: 3)
       refute random(seed: 3) == random(seed: 4)
+    end
+
+    test "draws from seed 0 unless told otherwise" do
+      assert random([]) == random(seed: 0)
+    end
+
+    test "draws in the table's order, however the groups are set" do
+      # Dodged by next to nothing or not at all, a point draws the same turn, so it goes the same way.
+      table = %{
+        "group" => ["b", "a", "b", "a", "b", "a", "b", "a"],
+        "value" => [1, 2, 3, 4, 5, 6, 7, 8],
+        "side" => ["v", "v", "u", "u", "v", "v", "u", "u"]
+      }
+
+      ways = fn options ->
+        table
+        |> layer(%{x: :group, y: :value, color: :side}, [method: :pseudorandom] ++ options)
+        |> DataFrame.pull(:x)
+        |> Enum.zip_with(table["group"], fn place, group ->
+          place > if(group == "a", do: 1, else: 2)
+        end)
+      end
+
+      assert ways.(dodge_width: 1.0e-9) == ways.([])
+      assert Enum.sort(Enum.uniq(ways.([]))) == [false, true]
     end
 
     test "draws each panel's points afresh, whatever other panels hold" do
